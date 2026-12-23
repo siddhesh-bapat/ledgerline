@@ -1,0 +1,154 @@
+name: ledgerline
+
+# Ports are bound to 127.0.0.1: this is a demo and should not be reachable from the network.
+x-restart: &restart
+  restart: unless-stopped   # brings a crashed role back, which the demo relies on
+
+x-payments: &payments
+  <<: *restart
+  image: ledgerline-payments
+  pull_policy: never   # built by the api service below
+  mem_limit: 448m
+  depends_on:
+    payments-db: { condition: service_healthy }
+    kafka: { condition: service_healthy }
+    bank: { condition: service_healthy }
+  healthcheck: &java-health
+    test: ["CMD-SHELL", "timeout 2 bash -c 'exec 3<>/dev/tcp/localhost/9000 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+    interval: 5s
+    timeout: 3s
+    retries: 30
+
+# Spring ignores dashes in variable names: ledgerline.client-keys becomes LEDGERLINE_CLIENTKEYS.
+x-payments-env: &payments-env
+  DB_URL: jdbc:postgresql://payments-db:5432/ledgerline
+  DB_PASSWORD: ${DB_PASSWORD:?Run scripts/setup.sh or scripts/setup.ps1 first}
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  REDIS_HOST: redis
+  BANK_URL: http://bank:8090
+  BANK_API_KEY: ${BANK_API_KEY:?}
+  ADMIN_API_KEY: ${ADMIN_API_KEY:?}
+  LEDGERLINE_CLIENTKEYS_DASHBOARD: ${DASHBOARD_API_KEY:?}
+  LEDGERLINE_CLIENTKEYS_LOADTEST: ${LOADTEST_API_KEY:?}
+  LEDGERLINE_RATELIMIT_OVERRIDES_LOADTEST: "0"   # 0 = unlimited, so the load test measures the pipeline
+  LEDGERLINE_DEMO_ENABLED: "true"                 # crash buttons and the like
+  LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+
+services:
+  payments-db:
+    <<: *restart
+    image: postgres:18.7-alpine
+    environment: { POSTGRES_DB: ledgerline, POSTGRES_USER: ledgerline, POSTGRES_PASSWORD: "${DB_PASSWORD:?}" }
+    volumes: ["payments-db:/var/lib/postgresql"]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "ledgerline"], interval: 3s, retries: 20 }
+
+  bank-db:
+    <<: *restart
+    image: postgres:18.7-alpine
+    environment: { POSTGRES_DB: bank, POSTGRES_USER: bank, POSTGRES_PASSWORD: "${BANK_DB_PASSWORD:?}" }
+    volumes: ["bank-db:/var/lib/postgresql"]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "bank"], interval: 3s, retries: 20 }
+
+  kafka:
+    <<: *restart
+    image: apache/kafka:4.4.0
+    mem_limit: 768m
+    environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes: ["kafka:/var/lib/kafka/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  redis:
+    <<: *restart
+    image: redis:8.12.2-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb"]
+
+  bank:
+    <<: *restart
+    image: ledgerline-fakebank
+    build: { context: ., args: { MODULE: fakebank } }
+    mem_limit: 384m
+    environment:
+      BANK_DB_URL: jdbc:postgresql://bank-db:5432/bank
+      BANK_DB_PASSWORD: ${BANK_DB_PASSWORD:?}
+      BANK_API_KEY: ${BANK_API_KEY:?}
+      BANK_ADMIN_KEY: ${BANK_ADMIN_KEY:?}
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+    depends_on: { bank-db: { condition: service_healthy } }
+    healthcheck: *java-health
+
+  api:
+    <<: *payments
+    build: { context: ., args: { MODULE: payments } }
+    pull_policy: build
+    environment: { <<: *payments-env, LEDGERLINE_ROLES_API: "true", ROLE_NAME: api }
+    ports: ["127.0.0.1:8080:8080"]
+
+  publisher:
+    <<: *payments
+    environment: { <<: *payments-env, LEDGERLINE_ROLES_PUBLISHER: "true", ROLE_NAME: publisher, DB_POOL_SIZE: 4 }
+
+  worker:
+    <<: *payments
+    mem_limit: 640m
+    environment:
+      <<: *payments-env
+      LEDGERLINE_ROLES_WORKER: "true"
+      ROLE_NAME: worker
+      LEDGERLINE_WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-36}
+
+  jobs:
+    <<: *payments
+    environment: { <<: *payments-env, LEDGERLINE_ROLES_JOBS: "true", ROLE_NAME: jobs, DB_POOL_SIZE: 6 }
+
+  prometheus:
+    <<: *restart
+    image: prom/prometheus:v3.17.0
+    volumes: ["./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro", "prometheus:/prometheus"]
+    ports: ["127.0.0.1:9090:9090"]
+
+  grafana:
+    <<: *restart
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"   # read-only, on this machine only
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:3000:3000"]
+
+  loadtest:
+    profiles: [load]
+    image: eclipse-temurin:25-jdk-noble
+    working_dir: /loadtest
+    entrypoint: ["java", "LoadTest.java"]
+    environment:
+      API_URL: http://api:8080
+      BANK_URL: http://bank:8090
+      LOADTEST_API_KEY: ${LOADTEST_API_KEY:?}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:?}
+      BANK_ADMIN_KEY: ${BANK_ADMIN_KEY:?}
+    volumes: ["./loadtest:/loadtest"]
+
+volumes: { payments-db: {}, bank-db: {}, kafka: {}, prometheus: {} }

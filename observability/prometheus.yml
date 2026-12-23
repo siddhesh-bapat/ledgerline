@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 5s
+scrape_configs:
+  - job_name: ledgerline
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: [api:9000, publisher:9000, worker:9000, jobs:9000]
+  - job_name: fakebank
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: [bank:9000]
