@@ -1,0 +1,31 @@
+spring:
+  application.name: ledgerline
+  main.banner-mode: "off"
+  threads.virtual.enabled: false
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/ledgerline}
+    username: ${DB_USER:ledgerline}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:16}
+      connection-timeout: 5000
+  kafka.bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+  data.redis:
+    host: ${REDIS_HOST:localhost}
+    port: ${REDIS_PORT:6379}
+    timeout: 200ms
+    connect-timeout: 200ms
+  web.error.include-message: never
+
+server:
+  port: 8080
+  shutdown: graceful
+
+# Metrics and health live on their own port, which Docker Compose does not publish.
+management:
+  server.port: ${MANAGEMENT_PORT:9000}
+  endpoints.web.exposure.include: health,prometheus
+  metrics.tags.role: ${ROLE_NAME:all}
+  health.redis.enabled: false   # Redis is optional, see DECISIONS.md
+
+springdoc.api-docs.path: /v3/api-docs
