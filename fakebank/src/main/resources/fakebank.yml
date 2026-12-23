@@ -1,0 +1,17 @@
+spring:
+  application.name: fakebank
+  main.banner-mode: "off"
+  threads.virtual.enabled: true   # hung requests are part of the job, so they must be cheap
+  datasource:
+    url: ${BANK_DB_URL:jdbc:postgresql://localhost:5433/bank}
+    username: ${BANK_DB_USER:bank}
+    password: ${BANK_DB_PASSWORD:}
+    hikari.maximum-pool-size: 16
+  flyway.locations: classpath:db/bank
+server.port: 8090
+management:
+  server.port: ${MANAGEMENT_PORT:9000}
+  endpoints.web.exposure.include: health,prometheus
+bank:
+  api-key: ${BANK_API_KEY:}
+  admin-key: ${BANK_ADMIN_KEY:}
