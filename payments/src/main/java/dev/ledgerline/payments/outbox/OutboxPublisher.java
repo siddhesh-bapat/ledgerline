@@ -9,6 +9,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.kafka.KafkaException;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -84,6 +85,9 @@ class OutboxPublisher {
             try {
                 p.ack().get();  // bounded by the producer's delivery.timeout.ms
                 acknowledged.add(p.row().id());
+                try (var ignored = MDC.putCloseable("paymentId", p.row().messageKey())) {
+                    log.info("Published to Kafka");
+                }
             } catch (ExecutionException e) {
                 log.warn("Outbox row {} was not acknowledged, will retry: {}", p.row().id(), e.getCause().getMessage());
             } catch (InterruptedException e) {

@@ -34,13 +34,13 @@ public record LedgerlineProperties(
     public record Kafka(@DefaultValue("payments.requested") String topic,
                         @DefaultValue("payments.requested.dlt") String deadLetterTopic,
                         @DefaultValue("payment-worker") String consumerGroup,
-                        @DefaultValue("12") int partitions) {
+                        @DefaultValue("36") int partitions) {
     }
 
     public record Outbox(@DefaultValue("200") int batchSize) {
     }
 
-    public record Worker(@DefaultValue("12") int concurrency,
+    public record Worker(@DefaultValue("36") int concurrency,
                          @DefaultValue("8") int maxAttempts,
                          @DefaultValue("1s") Duration retryBase,
                          @DefaultValue("60s") Duration retryMax) {

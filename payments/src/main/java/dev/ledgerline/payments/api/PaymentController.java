@@ -8,6 +8,7 @@ import dev.ledgerline.payments.domain.PaymentState;
 import dev.ledgerline.payments.intake.PaymentIntake;
 import dev.ledgerline.payments.store.PaymentStore;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -52,7 +53,7 @@ class PaymentController {
     @ApiResponse(responseCode = "422", description = "Unknown account, same account, or not enough funds", content = @Content)
     ResponseEntity<String> create(@RequestHeader("Idempotency-Key") @NotBlank @Size(max = 200) String idempotencyKey,
                                   @Valid @RequestBody PaymentRequest request,
-                                  @RequestAttribute(AuthFilter.CLIENT_ID) String clientId) {
+                                  @Parameter(hidden = true) @RequestAttribute(AuthFilter.CLIENT_ID) String clientId) {
         return Responses.from(intake.accept(clientId, idempotencyKey, request));
     }
 

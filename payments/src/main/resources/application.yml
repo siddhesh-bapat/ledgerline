@@ -44,6 +44,8 @@ management:
   metrics.tags.role: ${ROLE_NAME:all}
   health.redis.enabled: false   # Redis is optional, see DECISIONS.md
 
+logging.structured.ecs.service.name: ledgerline-${ROLE_NAME:all}
+
 springdoc.api-docs.path: /v3/api-docs
 
 ledgerline:

@@ -7,6 +7,7 @@ import dev.ledgerline.payments.api.Views.FundRequest;
 import dev.ledgerline.payments.intake.PaymentIntake;
 import dev.ledgerline.payments.store.AccountStore;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -63,7 +64,7 @@ class AccountController {
     ResponseEntity<String> fund(@PathVariable UUID id,
                                 @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 200) String idempotencyKey,
                                 @Valid @RequestBody FundRequest request,
-                                @RequestAttribute(AuthFilter.CLIENT_ID) String clientId) {
+                                @Parameter(hidden = true) @RequestAttribute(AuthFilter.CLIENT_ID) String clientId) {
         return Responses.from(intake.fund(clientId, idempotencyKey, id, request));
     }
 }

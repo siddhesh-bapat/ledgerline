@@ -1,0 +1,855 @@
+{
+  "openapi" : "3.1.0",
+  "info" : {
+    "title" : "Ledgerline",
+    "description" : "A payment pipeline demo. All money is fake. Amounts are whole cents.\nEvery error is application/problem+json with a stable `code` and a `requestId`.\nPaths under /admin need the admin key, all others a client key.",
+    "version" : "1"
+  },
+  "servers" : [ {
+    "url" : "http://localhost:8080"
+  } ],
+  "security" : [ {
+    "bearer" : [ ]
+  } ],
+  "paths" : {
+    "/payments" : {
+      "get" : {
+        "tags" : [ "payment-controller" ],
+        "summary" : "List payments, newest first",
+        "operationId" : "list",
+        "parameters" : [ {
+          "name" : "state",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "PROCESSING", "SUCCEEDED", "FAILED", "UNKNOWN", "NEEDS_REVIEW" ]
+          }
+        }, {
+          "name" : "before",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "limit",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 50,
+            "maximum" : 200,
+            "minimum" : 1
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaymentPage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "payment-controller" ],
+        "summary" : "Accept a payment for processing",
+        "description" : "Reserves the funds and returns at once. Poll GET /payments/{id} for the outcome. Repeating a request with the same key returns the original response and an Idempotent-Replay header.",
+        "operationId" : "create",
+        "parameters" : [ {
+          "name" : "Idempotency-Key",
+          "in" : "header",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PaymentRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "202" : {
+            "description" : "Accepted",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaymentView"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Key already used for a different request"
+          },
+          "422" : {
+            "description" : "Unknown account, same account, or not enough funds"
+          }
+        }
+      }
+    },
+    "/admin/reconciliation-runs" : {
+      "get" : {
+        "tags" : [ "admin-controller" ],
+        "operationId" : "runs",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Runs"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "admin-controller" ],
+        "summary" : "Compare our ledger with the bank now",
+        "description" : "Differences younger than graceSeconds are ignored, because a payment may still be in progress.",
+        "operationId" : "reconcile",
+        "parameters" : [ {
+          "name" : "graceSeconds",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64",
+            "maximum" : 86400,
+            "minimum" : 0
+          }
+        } ],
+        "responses" : {
+          "201" : {
+            "description" : "Created",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Run"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/payments/{id}/resolve" : {
+      "post" : {
+        "tags" : [ "admin-controller" ],
+        "summary" : "Decide a payment that is in NEEDS_REVIEW",
+        "operationId" : "resolve",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ResolveRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaymentView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/dead-letters/{id}/replay" : {
+      "post" : {
+        "tags" : [ "admin-controller" ],
+        "summary" : "Send a dead letter to the workers again",
+        "operationId" : "replay",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "202" : {
+            "description" : "Accepted",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeadLetter"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/accounts" : {
+      "get" : {
+        "tags" : [ "account-controller" ],
+        "summary" : "The 100 newest customer accounts",
+        "operationId" : "list_1",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AccountList"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "account-controller" ],
+        "operationId" : "create_1",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CreateAccountRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "Account created",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AccountView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/accounts/{id}/fund" : {
+      "post" : {
+        "tags" : [ "account-controller" ],
+        "summary" : "Add money from the system funding account",
+        "operationId" : "fund",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "Idempotency-Key",
+          "in" : "header",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/FundRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "Funded",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AccountView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/payments/{id}" : {
+      "get" : {
+        "tags" : [ "payment-controller" ],
+        "operationId" : "get",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaymentView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/payments/{id}/history" : {
+      "get" : {
+        "tags" : [ "payment-controller" ],
+        "operationId" : "history",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaymentHistory"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/mismatches" : {
+      "get" : {
+        "tags" : [ "admin-controller" ],
+        "summary" : "Mismatches found by one reconciliation run, by default the latest completed one",
+        "operationId" : "mismatches",
+        "parameters" : [ {
+          "name" : "runId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Mismatches"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/invariants" : {
+      "get" : {
+        "tags" : [ "admin-controller" ],
+        "summary" : "Check that the books are correct right now",
+        "operationId" : "invariants",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvariantReport"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/dead-letters" : {
+      "get" : {
+        "tags" : [ "admin-controller" ],
+        "operationId" : "deadLetters",
+        "parameters" : [ {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "OPEN",
+            "enum" : [ "OPEN", "REPLAYED" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeadLetters"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/accounts/{id}" : {
+      "get" : {
+        "tags" : [ "account-controller" ],
+        "operationId" : "get_1",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AccountView"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components" : {
+    "schemas" : {
+      "PaymentRequest" : {
+        "type" : "object",
+        "properties" : {
+          "sourceAccountId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "destinationAccountId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "amountMinor" : {
+            "type" : "integer",
+            "format" : "int64",
+            "exclusiveMinimum" : 0,
+            "maximum" : 100000000000
+          },
+          "currency" : {
+            "type" : "string",
+            "pattern" : "USD"
+          }
+        },
+        "required" : [ "amountMinor", "currency", "destinationAccountId", "sourceAccountId" ]
+      },
+      "PaymentView" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "sourceAccountId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "destinationAccountId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "amountMinor" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "PROCESSING", "SUCCEEDED", "FAILED", "UNKNOWN", "NEEDS_REVIEW" ]
+          },
+          "attemptCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "updatedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "Run" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "trigger" : {
+            "type" : "string"
+          },
+          "graceSeconds" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "paymentsChecked" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "transfersChecked" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "mismatchCount" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "error" : {
+            "type" : "string"
+          },
+          "startedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "finishedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "ResolveRequest" : {
+        "type" : "object",
+        "properties" : {
+          "outcome" : {
+            "type" : "string",
+            "enum" : [ "SUCCEEDED", "FAILED" ]
+          },
+          "reason" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "outcome", "reason" ]
+      },
+      "DeadLetter" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "paymentId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "messageKey" : {
+            "type" : "string"
+          },
+          "payload" : {
+            "type" : "string"
+          },
+          "error" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "replayedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "CreateAccountRequest" : {
+        "type" : "object",
+        "properties" : {
+          "label" : {
+            "type" : "string",
+            "maxLength" : 60,
+            "minLength" : 0
+          },
+          "currency" : {
+            "type" : "string",
+            "pattern" : "USD"
+          }
+        },
+        "required" : [ "currency" ]
+      },
+      "AccountView" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "type" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "balanceMinor" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "availableMinor" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "FundRequest" : {
+        "type" : "object",
+        "properties" : {
+          "amountMinor" : {
+            "type" : "integer",
+            "format" : "int64",
+            "exclusiveMinimum" : 0,
+            "maximum" : 100000000000
+          },
+          "currency" : {
+            "type" : "string",
+            "pattern" : "USD"
+          }
+        },
+        "required" : [ "amountMinor", "currency" ]
+      },
+      "PaymentPage" : {
+        "type" : "object",
+        "properties" : {
+          "payments" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PaymentView"
+            }
+          },
+          "nextBefore" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }
+      },
+      "PaymentEvent" : {
+        "type" : "object",
+        "properties" : {
+          "oldState" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "PROCESSING", "SUCCEEDED", "FAILED", "UNKNOWN", "NEEDS_REVIEW" ]
+          },
+          "newState" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "PROCESSING", "SUCCEEDED", "FAILED", "UNKNOWN", "NEEDS_REVIEW" ]
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "actor" : {
+            "type" : "string"
+          },
+          "at" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "PaymentHistory" : {
+        "type" : "object",
+        "properties" : {
+          "paymentId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "events" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PaymentEvent"
+            }
+          }
+        }
+      },
+      "Runs" : {
+        "type" : "object",
+        "properties" : {
+          "runs" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Run"
+            }
+          }
+        }
+      },
+      "Mismatch" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "runId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "transferKey" : {
+            "type" : "string"
+          },
+          "ourState" : {
+            "type" : "string"
+          },
+          "ourAmountMinor" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "bankStatus" : {
+            "type" : "string"
+          },
+          "bankAmountMinor" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "Mismatches" : {
+        "type" : "object",
+        "properties" : {
+          "run" : {
+            "$ref" : "#/components/schemas/Run"
+          },
+          "mismatches" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Mismatch"
+            }
+          }
+        }
+      },
+      "Check" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "violations" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "InvariantReport" : {
+        "type" : "object",
+        "properties" : {
+          "ok" : {
+            "type" : "boolean"
+          },
+          "checks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Check"
+            }
+          }
+        }
+      },
+      "DeadLetters" : {
+        "type" : "object",
+        "properties" : {
+          "deadLetters" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DeadLetter"
+            }
+          }
+        }
+      },
+      "AccountList" : {
+        "type" : "object",
+        "properties" : {
+          "accounts" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AccountView"
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes" : {
+      "bearer" : {
+        "type" : "http",
+        "scheme" : "bearer"
+      }
+    }
+  }
+}
