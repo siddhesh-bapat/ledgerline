@@ -35,6 +35,15 @@ class FaultPlanTest {
         assertThat(decisions.stream().filter(d -> d.fault() == null).count()).isBetween(1100L, 1300L);
     }
 
+    /** Short runs matter most: a demo or test rarely sends more than a few hundred requests. */
+    @Test
+    void ratesHoldForShortRunsOfAnySeed() {
+        for (long seed : new long[] {0, 1, 2, 3, 42, 20261223, -5, Long.MAX_VALUE}) {
+            long declines = run(seed).subList(0, 500).stream().filter(d -> d.fault() == Fault.DECLINE).count();
+            assertThat(declines).as("declines out of 500 for seed %d, expecting about 100", seed).isBetween(65L, 135L);
+        }
+    }
+
     @Test
     void forcedFaultsComeFirstAndThenRunOut() {
         plan.force(Fault.ERROR_AFTER_APPLY, 2);
