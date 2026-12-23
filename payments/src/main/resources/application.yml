@@ -9,7 +9,23 @@ spring:
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:16}
       connection-timeout: 5000
-  kafka.bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all            # with the default idempotent producer
+      properties:
+        linger.ms: 2
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+    consumer:
+      enable-auto-commit: false
+      auto-offset-reset: earliest   # a new group must not skip messages that are already waiting
+      max-poll-records: 20
+      properties:
+        session.timeout.ms: 10000   # how long a crashed worker keeps its partitions
+        heartbeat.interval.ms: 3000
+  task.scheduling.pool.size: 4
   data.redis:
     host: ${REDIS_HOST:localhost}
     port: ${REDIS_PORT:6379}
@@ -29,3 +45,9 @@ management:
   health.redis.enabled: false   # Redis is optional, see DECISIONS.md
 
 springdoc.api-docs.path: /v3/api-docs
+
+ledgerline:
+  admin-key: ${ADMIN_API_KEY:}
+  bank:
+    url: ${BANK_URL:http://localhost:8090}
+    api-key: ${BANK_API_KEY:}

@@ -69,7 +69,7 @@ public class PaymentIntake {
         }
         UUID id = UUID.randomUUID();
         payments.insert(id, clientId, r.sourceAccountId(), r.destinationAccountId(), r.amountMinor(), r.currency(),
-                properties.sweepAfter());
+                properties.pendingSweepAfter());
         outbox.requestProcessing(id);
         try (var ignored = MDC.putCloseable("paymentId", id.toString())) {
             log.info("Payment accepted");

@@ -1,6 +1,7 @@
 package dev.ledgerline.payments.api;
 
 import dev.ledgerline.payments.domain.IllegalTransitionException;
+import dev.ledgerline.payments.store.DatabaseTrouble;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,6 +35,11 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     /** Anything unexpected: the log gets the details, the caller gets only a request id to quote. */
     @ExceptionHandler
     ProblemDetail handle(Exception e) {
+        if (DatabaseTrouble.causes(e)) {
+            log.warn("Database unavailable", e);
+            return Problems.of(HttpStatus.SERVICE_UNAVAILABLE, "TEMPORARILY_UNAVAILABLE",
+                    "Please retry with the same Idempotency-Key");
+        }
         log.error("Unhandled error", e);
         return Problems.of(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "Something went wrong on our side");
     }

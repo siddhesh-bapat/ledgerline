@@ -7,14 +7,16 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
  * @param clientKeys client id to API key
- * @param sweepAfter how long a PENDING or PROCESSING payment may sit before the sweeper re-queues it.
+ * @param sweepAfter how long a PROCESSING payment may sit before the sweeper re-queues it.
  *                   Must be longer than a bank call can take.
+ * @param pendingSweepAfter the same for PENDING. Longer, so a slow queue is not made slower by extra messages.
  */
 @ConfigurationProperties("ledgerline")
 public record LedgerlineProperties(
         Map<String, String> clientKeys,
         String adminKey,
         @DefaultValue("30s") Duration sweepAfter,
+        @DefaultValue("2m") Duration pendingSweepAfter,
         @DefaultValue RateLimit rateLimit,
         @DefaultValue Kafka kafka,
         @DefaultValue Outbox outbox,
@@ -31,6 +33,7 @@ public record LedgerlineProperties(
 
     public record Kafka(@DefaultValue("payments.requested") String topic,
                         @DefaultValue("payments.requested.dlt") String deadLetterTopic,
+                        @DefaultValue("payment-worker") String consumerGroup,
                         @DefaultValue("12") int partitions) {
     }
 
