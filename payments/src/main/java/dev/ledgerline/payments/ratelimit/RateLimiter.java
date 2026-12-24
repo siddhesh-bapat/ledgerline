@@ -1,6 +1,7 @@
 package dev.ledgerline.payments.ratelimit;
 
 import dev.ledgerline.payments.config.LedgerlineProperties;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.List;
@@ -46,6 +47,8 @@ public class RateLimiter {
         this.redis = redis;
         this.settings = properties.rateLimit();
         this.metrics = metrics;
+        // Start every counter at zero: Prometheus cannot see the first jump of a counter that did not exist yet.
+        for (String result : List.of("allowed", "limited", "unavailable")) counter(result);
     }
 
     /** @return zero if the request may proceed, otherwise how long the client should wait */
@@ -71,6 +74,10 @@ public class RateLimiter {
     }
 
     private void count(String result) {
-        metrics.counter("ledgerline.ratelimit.decisions", "result", result).increment();
+        counter(result).increment();
+    }
+
+    private Counter counter(String result) {
+        return metrics.counter("ledgerline.ratelimit.decisions", "result", result);
     }
 }
