@@ -1,0 +1,16 @@
+Ledgerline load test, 2026-12-24T00:11:23.078295979Z
+Command:     LoadTest.java --rate=200 --seconds=60 --name=rate-200-with-12-consumers
+Machine:     13th Gen Intel(R) Core(TM) i7-1360P, 16 CPUs and 7.6 GB visible to Docker, everything on this one machine
+Runtime:     Java 25.0.5.1, Linux 6.18.33.2-microsoft-standard-WSL2
+Bank:        {"seed":1,"latencyMinMs":20,"latencyMaxMs":80,"hangMs":4000,"lookupErrorRate":0,"rates":{}}
+Accounts:    200
+
+Sent:        12000 in 60 s (target 200/s), after 15 s of warm-up
+Accepted:    12000, 200.0/s
+Errors:      0, 0.000% 
+Finished:    12000 of 12000 (12000 SUCCEEDED, 0 FAILED), 148.6/s from first accepted to last finished
+Invariants:  all hold
+
+Milliseconds                      p50       p95       p99       max
+Accept a payment (client)         12.3      19.7      38.3     157.8
+Finish a payment (server)      10346.5   21952.5   26631.1   30125.1
