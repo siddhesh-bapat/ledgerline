@@ -1,13 +1,13 @@
 package dev.ledgerline.payments.jobs;
 
 import dev.ledgerline.payments.store.DeadLetterStore;
+import dev.ledgerline.payments.worker.WorkerKafkaConfig;
 import java.nio.charset.StandardCharsets;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.kafka.annotation.KafkaListener;
-import org.springframework.kafka.support.KafkaHeaders;
 import org.springframework.stereotype.Component;
 
 /** Copies the dead-letter topic into a table, where it can be listed and replayed. */
@@ -24,13 +24,9 @@ class DeadLetterListener {
     @KafkaListener(id = "dead-letters", groupId = "${ledgerline.kafka.consumer-group:payment-worker}-dead-letters",
             topics = "${ledgerline.kafka.dead-letter-topic:payments.requested.dlt}", containerFactory = "deadLetterListenerFactory")
     void onDeadLetter(ConsumerRecord<String, String> message) {
-        String error = header(message, KafkaHeaders.DLT_EXCEPTION_CAUSE_FQCN) + ": " + header(message, KafkaHeaders.DLT_EXCEPTION_MESSAGE);
+        var header = message.headers().lastHeader(WorkerKafkaConfig.ERROR_HEADER);
+        String error = header == null ? "unknown" : new String(header.value(), StandardCharsets.UTF_8);
         store.save(message.partition(), message.offset(), message.key(), message.value(), error);
         log.warn("Dead letter stored for key {}", message.key());
-    }
-
-    private static String header(ConsumerRecord<?, ?> message, String name) {
-        var h = message.headers().lastHeader(name);
-        return h == null || h.value() == null ? "unknown" : new String(h.value(), StandardCharsets.UTF_8);
     }
 }

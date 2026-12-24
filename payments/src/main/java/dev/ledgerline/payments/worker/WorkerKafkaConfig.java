@@ -2,7 +2,9 @@ package dev.ledgerline.payments.worker;
 
 import dev.ledgerline.payments.config.LedgerlineProperties;
 import dev.ledgerline.payments.store.DatabaseTrouble;
+import java.nio.charset.StandardCharsets;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
@@ -19,6 +21,8 @@ import org.springframework.util.backoff.ExponentialBackOff;
 /** What happens when processing a message throws. Bank trouble never gets here: it is an answer, not an exception. */
 @Configuration
 public class WorkerKafkaConfig {
+    /** Why a message was given up on. Spring adds headers too, but those describe its own wrapper exception. */
+    public static final String ERROR_HEADER = "ledgerline-error";
     private static final Logger log = LoggerFactory.getLogger(WorkerKafkaConfig.class);
 
     @Bean
@@ -26,6 +30,7 @@ public class WorkerKafkaConfig {
             ConsumerFactory<String, String> consumers, KafkaTemplate<String, String> kafka, LedgerlineProperties properties) {
         var recoverer = new DeadLetterPublishingRecoverer(kafka,
                 (message, e) -> new TopicPartition(properties.kafka().deadLetterTopic(), 0));
+        recoverer.setHeadersFunction((message, e) -> new RecordHeaders().add(ERROR_HEADER, rootCause(e).getBytes(StandardCharsets.UTF_8)));
         var handler = new DefaultErrorHandler(recoverer, fewRetries());
         handler.setBackOffFunction((message, e) -> DatabaseTrouble.causes(e) ? retryForever() : fewRetries());
         handler.addNotRetryableExceptions(PoisonMessageException.class);
@@ -48,6 +53,11 @@ public class WorkerKafkaConfig {
         factory.setCommonErrorHandler(new DefaultErrorHandler(retryForever()));
         factory.getContainerProperties().setAckMode(AckMode.RECORD);
         return factory;
+    }
+
+    private static String rootCause(Throwable e) {
+        while (e.getCause() != null) e = e.getCause();
+        return e.getClass().getSimpleName() + ": " + e.getMessage();
     }
 
     private static BackOff fewRetries() {

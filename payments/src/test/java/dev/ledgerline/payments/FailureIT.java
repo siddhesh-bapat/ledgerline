@@ -101,12 +101,16 @@ class FailureIT {
                 assertThat(system.count("dead_letters")).isEqualTo(poison.size() + 1));
 
         var letter = admin.get("/admin/dead-letters").json().get("deadLetters").get(0);
+        assertThat(system.db.sql("SELECT DISTINCT error FROM dead_letters").query(String.class).list()).containsExactlyInAnyOrder(
+                "PoisonMessageException: Message is not a payment request",
+                "PoisonMessageException: Message names a payment that does not exist");
         String replay = "/admin/dead-letters/" + letter.get("id").asLong() + "/replay";
         assertThat(admin.post(replay, null, "").status()).isEqualTo(202);
         assertThat(admin.post(replay, null, "").code()).isEqualTo("ALREADY_REPLAYED");
         // Still poison, so it comes back as a new dead letter instead of disappearing.
         await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
                 assertThat(system.count("dead_letters")).isEqualTo(poison.size() + 2));
+        system.assertNothingLostOrDoubled(app, List.of(id));
     }
 
     @Test

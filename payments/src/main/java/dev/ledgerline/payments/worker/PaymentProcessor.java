@@ -100,8 +100,8 @@ public class PaymentProcessor {
 
     private void record(Payment p, BankAnswer answer) {
         boolean written = switch (answer) {
-            case BankAnswer.Approved a -> settlement.finish(p, PaymentState.SUCCEEDED, "Bank approved, reference " + a.reference(), ACTOR);
-            case BankAnswer.Declined d -> settlement.finish(p, PaymentState.FAILED, d.reason(), ACTOR);
+            case BankAnswer.Approved a -> settlement.finish(p, PaymentState.SUCCEEDED, "Bank approved, reference " + a.reference() + onAttempt(p), ACTOR);
+            case BankAnswer.Declined d -> settlement.finish(p, PaymentState.FAILED, d.reason() + onAttempt(p), ACTOR);
             case BankAnswer.Contradiction c -> review(p, c.reason());
             case BankAnswer.NotFound n -> unresolved(p, "Bank has no record of the transfer");
             case BankAnswer.NoAnswer n -> unresolved(p, "No clear answer from the bank: " + n.reason());
@@ -125,6 +125,10 @@ public class PaymentProcessor {
             return unknown.isPresent() && review(unknown.get(), reason);
         }
         return payments.transition(p, PaymentState.NEEDS_REVIEW, null, reason, ACTOR).isPresent();
+    }
+
+    private static String onAttempt(Payment p) {
+        return p.attemptCount() > 1 ? ", learned on attempt " + p.attemptCount() : "";
     }
 
     private boolean outOfAttempts(Payment p) {
