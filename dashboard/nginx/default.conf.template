@@ -1,0 +1,52 @@
+# Only answer to our own names, so another website cannot reach this server by pointing its name at 127.0.0.1.
+server {
+    listen 8000 default_server;
+    return 421;
+}
+
+server {
+    listen 8000;
+    server_name localhost 127.0.0.1;
+    root /usr/share/nginx/html;
+    server_tokens off;
+
+    add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options nosniff always;
+
+    # Looked up on every request, so nginx starts, and keeps working, while a service is down.
+    resolver 127.0.0.11 valid=5s;
+    proxy_connect_timeout 2s;
+    proxy_read_timeout 30s;
+    # Never resend a request on our own. Retrying is the client's decision, with its Idempotency-Key.
+    proxy_next_upstream off;
+
+    location / {
+        try_files $uri /index.html;
+    }
+
+    # Admin calls carry the key that the user typed in.
+    location /api/admin/ {
+        set $api http://api:8080;
+        rewrite ^/api(/.*)$ $1 break;
+        proxy_pass $api;
+    }
+
+    # Everything else gets the dashboard's own client key, which the browser never sees.
+    location /api/ {
+        set $api http://api:8080;
+        rewrite ^/api(/.*)$ $1 break;
+        proxy_set_header Authorization "Bearer ${DASHBOARD_API_KEY}";
+        proxy_pass $api;
+    }
+
+    # The bank has a key of its own. Checking ours first keeps this closed to anyone without the admin key.
+    location /bank-admin/ {
+        if ($http_authorization != "Bearer ${ADMIN_API_KEY}") {
+            return 401;
+        }
+        set $bank http://bank:8090;
+        rewrite ^/bank-admin/(.*)$ /admin/$1 break;
+        proxy_set_header Authorization "Bearer ${BANK_ADMIN_KEY}";
+        proxy_pass $bank;
+    }
+}

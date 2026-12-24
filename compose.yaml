@@ -112,11 +112,23 @@ services:
       <<: *payments-env
       LEDGERLINE_ROLES_WORKER: "true"
       ROLE_NAME: worker
+      LEDGERLINE_WORKER_MAXATTEMPTS: 6   # default 8; gives up within about 30 s, so that the demo can show it
       LEDGERLINE_WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-36}
 
   jobs:
     <<: *payments
     environment: { <<: *payments-env, LEDGERLINE_ROLES_JOBS: "true", ROLE_NAME: jobs, DB_POOL_SIZE: 6 }
+
+  dashboard:
+    <<: *restart
+    image: ledgerline-dashboard
+    build: ./dashboard
+    environment:
+      DASHBOARD_API_KEY: ${DASHBOARD_API_KEY:?}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:?}
+      BANK_ADMIN_KEY: ${BANK_ADMIN_KEY:?}
+      NGINX_ENVSUBST_FILTER: _KEY$   # leave nginx variables such as $uri alone
+    ports: ["127.0.0.1:8000:8000"]
 
   prometheus:
     <<: *restart
